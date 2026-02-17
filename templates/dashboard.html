@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Fractal Auth{% endblock %}
+{% block content %}
+<div style="max-width:900px;margin:0 auto;padding:32px 24px">
+
+  <!-- Header -->
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;flex-wrap:wrap;gap:12px">
+    <div>
+      <h2 style="font-size:1.5rem;font-weight:700">
+        Welcome, {{ user.username | title }} 👋
+      </h2>
+      <p class="text-muted text-sm">Session active — {{ sess.created_at[:16] if sess else 'N/A' }}</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <div class="level-badge
+        {% if tier == 'FULL' %}lvl-2{% elif tier == 'MEDIUM' %}lvl-3{% else %}lvl-1{% endif %}">
+        {{ tier }} ACCESS
+      </div>
+      <span class="text-muted text-sm">Level {{ level }}</span>
+    </div>
+  </div>
+
+  <!-- Trust Score card -->
+  <div class="card card-glow tier-{{ tier }}" style="margin-bottom:20px;padding:20px">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;align-items:center">
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em">Trust Score</p>
+        <div style="font-size:2rem;font-weight:800;
+          background:linear-gradient(135deg,var(--accent),var(--accent2));
+          -webkit-background-clip:text;-webkit-text-fill-color:transparent">
+          {{ '%.0f'|format(trust * 100) }}%
+        </div>
+      </div>
+      {% if sess %}
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px">Fractal Score</p>
+        <div class="progress-wrap"><div class="progress-bar" style="width:{{ (sess.fractal_score or 0)*100 }}%"></div></div>
+        <span class="text-xs text-muted">{{ '%.0f'|format((sess.fractal_score or 0)*100) }}%</span>
+      </div>
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px">Behavior Score</p>
+        <div class="progress-wrap"><div class="progress-bar" style="width:{{ (sess.behavior_score or 0)*100 }}%;background:linear-gradient(90deg,var(--accent3),#00c6a2)"></div></div>
+        <span class="text-xs text-muted">{{ '%.0f'|format((sess.behavior_score or 0)*100) }}%</span>
+      </div>
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px">Risk Level</p>
+        <div class="level-badge
+          {% if sess.risk_level == 'LOW' %}lvl-2
+          {% elif sess.risk_level == 'MEDIUM' %}lvl-3
+          {% else %}lvl-4{% endif %}">
+          {{ sess.risk_level or 'LOW' }}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Feature cards based on permissions -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px">
+
+    <!-- View Balance — always available after L1 -->
+    <div class="card" style="padding:20px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <span style="font-size:1.4rem">💰</span>
+        <span class="level-badge lvl-1">Level 1+</span>
+      </div>
+      <h3 style="margin-bottom:6px">Account Balance</h3>
+      <p class="text-muted text-sm" style="margin-bottom:16px">View your current balance and recent activity</p>
+      {% if 'view_balance' in perms %}
+        <div style="background:var(--surface2);border-radius:10px;padding:16px;margin-bottom:12px">
+          <p class="text-xs text-muted">Available Balance</p>
+          <p style="font-size:1.5rem;font-weight:700;color:var(--success)">£ 12,450.00</p>
+          <p class="text-xs text-muted" style="margin-top:4px">Account ****{{ user.id[-4:].upper() }}</p>
+        </div>
+        <p class="text-xs text-muted">Last login: {{ user.last_login[:16] if user.last_login else 'First login' }}</p>
+      {% else %}
+        <button class="btn btn-secondary w-full" disabled>🔒 Requires Level 1</button>
+      {% endif %}
+    </div>
+
+    <!-- Transfer — L2+ -->
+    <div class="card" style="padding:20px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <span style="font-size:1.4rem">💸</span>
+        <span class="level-badge lvl-2">Level 2+</span>
+      </div>
+      <h3 style="margin-bottom:6px">Transfer Money</h3>
+      <p class="text-muted text-sm" style="margin-bottom:16px">Send funds to another account</p>
+      {% if 'transfer_money' in perms %}
+        <div class="input-group" style="margin-bottom:10px">
+          <label>Destination</label>
+          <input class="input" placeholder="Account number or email">
+        </div>
+        <div class="input-group" style="margin-bottom:10px">
+          <label>Amount (£)</label>
+          <input class="input" placeholder="0.00" type="number">
+        </div>
+        <button class="btn btn-primary w-full" onclick="simulateTransfer()">Send Transfer</button>
+        <div id="transfer-msg"></div>
+      {% else %}
+        <p class="text-xs text-muted" style="margin-bottom:12px">Complete fractal authentication (Level 2) to enable</p>
+        <a href="/level/2" class="btn btn-secondary w-full">Authenticate Level 2</a>
+      {% endif %}
+    </div>
+
+    <!-- Change Details — FULL tier -->
+    <div class="card" style="padding:20px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <span style="font-size:1.4rem">⚙️</span>
+        <span class="level-badge lvl-4">Full Tier</span>
+      </div>
+      <h3 style="margin-bottom:6px">Account Settings</h3>
+      <p class="text-muted text-sm" style="margin-bottom:16px">Modify account details, password, fractal key</p>
+      {% if 'change_details' in perms %}
+        <div style="display:flex;flex-direction:column;gap:8px">
+          {% for label in ['Change Password', 'Update Email', 'Reset Fractal Key'] %}
+          <button class="btn btn-secondary" style="text-align:left;padding:10px 14px"
+                  onclick="toast('{{label}} — demo mode','info')">
+            {{ label }}
+          </button>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-xs text-muted" style="margin-bottom:12px">Requires trust score ≥ 80% (currently {{ '%.0f'|format(trust*100) }}%)</p>
+        <div class="progress-wrap" style="margin-bottom:12px">
+          <div class="progress-bar" style="width:{{ trust*100 }}%"></div>
+        </div>
+        <a href="/level/3" class="btn btn-secondary w-full">Improve Trust Score</a>
+      {% endif %}
+    </div>
+
+    <!-- Admin — Level 5 -->
+    {% if level >= 5 or 'admin_access' in perms %}
+    <div class="card" style="padding:20px;border-color:rgba(255,255,255,.2)">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <span style="font-size:1.4rem">🏛</span>
+        <span class="level-badge lvl-5">Level 5</span>
+      </div>
+      <h3 style="margin-bottom:6px">Admin Panel</h3>
+      <p class="text-muted text-sm" style="margin-bottom:16px">Deep traversal verified — full access granted</p>
+      <button class="btn btn-success w-full" onclick="loadAudit()">View Audit Log</button>
+      <div id="audit-panel" class="hidden" style="margin-top:12px;max-height:200px;overflow-y:auto">
+      </div>
+    </div>
+    {% else %}
+    <div class="card" style="padding:20px;opacity:.6">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+        <span style="font-size:1.4rem">🔒</span>
+        <span class="level-badge lvl-5">Level 5</span>
+      </div>
+      <h3 style="margin-bottom:6px">Admin Panel</h3>
+      <p class="text-muted text-sm" style="margin-bottom:16px">Requires deep fractal traversal</p>
+      <a href="/level/5" class="btn btn-secondary w-full">Attempt Level 5</a>
+    </div>
+    {% endif %}
+
+  </div>
+
+  <!-- Level progression -->
+  {% if level < 5 %}
+  <div class="card" style="margin-top:20px;padding:16px">
+    <p class="text-xs text-muted" style="margin-bottom:12px;text-transform:uppercase;letter-spacing:.06em">
+      Continue Authentication
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      {% if level < 2 %}
+        <a href="/level/2" class="btn btn-secondary">🌀 Level 2 — Fractal</a>
+      {% endif %}
+      {% if level < 3 %}
+        <a href="/level/3" class="btn btn-secondary">🧠 Level 3 — Behaviour</a>
+      {% endif %}
+      {% if level < 4 %}
+        <a href="/level/4" class="btn btn-secondary">🌍 Level 4 — Risk</a>
+      {% endif %}
+      {% if level < 5 %}
+        <a href="/level/5" class="btn btn-secondary">🏛 Level 5 — Admin</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function simulateTransfer(){
+  document.getElementById('transfer-msg').innerHTML=
+    '<div class="alert alert-success" style="margin-top:8px">✅ Transfer initiated (demo mode)</div>';
+  setTimeout(()=>document.getElementById('transfer-msg').innerHTML='',3000);
+}
+
+async function loadAudit(){
+  const res=await fetch('/api/audit');
+  const data=await res.json();
+  const panel=document.getElementById('audit-panel');
+  if(!data.logs){panel.innerHTML='<p class="text-xs text-muted">No access</p>';panel.classList.remove('hidden');return}
+  panel.innerHTML=data.logs.slice(0,15).map(l=>
+    `<div style="font-size:.7rem;padding:6px 0;border-bottom:1px solid var(--border);display:flex;gap:8px">
+      <span class="text-muted">${l.ts.slice(11,19)}</span>
+      <span style="color:${l.event.includes('FAIL')?'var(--danger)':l.event.includes('OK')?'var(--success)':'var(--accent)'}">${l.event}</span>
+      <span class="text-muted">${(l.detail||'').slice(0,40)}</span>
+    </div>`).join('');
+  panel.classList.remove('hidden');
+}
+</script>
+{% endblock %}

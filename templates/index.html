@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Fractal Auth — Home{% endblock %}
+{% block content %}
+<div style="max-width:900px;margin:0 auto;padding:60px 24px">
+
+  <div style="text-align:center;padding:60px 0 40px">
+    <div style="font-size:3.5rem;margin-bottom:16px">🌀</div>
+    <h1 style="font-size:2.8rem;font-weight:800;line-height:1.1;
+      background:linear-gradient(135deg,#6c63ff,#ff6584,#43e97b);
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:16px">
+      Fractal Geometry<br>Authentication
+    </h1>
+    <p style="color:var(--muted);font-size:1.05rem;max-width:520px;margin:0 auto 32px">
+      Your identity lives inside infinite mathematical chaos.<br>
+      Click a fractal. Prove you belong.
+    </p>
+    <div style="display:flex;gap:12px;justify-content:center">
+      <a href="/register" class="btn btn-primary">Create Account</a>
+      <a href="/login"    class="btn btn-secondary">Sign In</a>
+    </div>
+  </div>
+
+  <!-- Level overview -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:24px">
+    {% for icon,label,desc,cls in [
+      ('🔑','Level 1','Identity & Password','lvl-1'),
+      ('🌀','Level 2','Fractal Click Auth','lvl-2'),
+      ('🧠','Level 3','Behavioral Pattern','lvl-3'),
+      ('🌍','Level 4','Contextual Risk','lvl-4'),
+      ('🏛','Level 5','Admin Traversal','lvl-5'),
+    ] %}
+    <div class="card" style="text-align:center;padding:20px">
+      <div style="font-size:1.8rem;margin-bottom:8px">{{icon}}</div>
+      <div class="level-badge {{cls}}" style="margin:0 auto 8px">{{label}}</div>
+      <div class="text-sm text-muted">{{desc}}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Math equation -->
+  <div class="card card-glow" style="margin-top:24px;text-align:center;padding:32px">
+    <p class="text-muted text-sm" style="margin-bottom:12px;text-transform:uppercase;letter-spacing:.08em">Authentication Equation</p>
+    <code style="font-size:1.1rem;color:var(--accent)">
+      z<sub>n+1</sub> = z<sub>n</sub>² + c &nbsp;·&nbsp; Your key = a point in ℂ²
+    </code>
+    <p class="text-xs text-muted" style="margin-top:12px">
+      Trust = Fractal×0.5 + Behavior×0.3 − Risk×0.2
+    </p>
+  </div>
+
+</div>
+{% endblock %}

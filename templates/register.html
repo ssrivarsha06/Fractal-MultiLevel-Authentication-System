@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block title %}Register — Fractal Auth{% endblock %}
+{% block content %}
+<div style="max-width:760px;margin:0 auto;padding:32px 24px">
+  <h2 style="font-size:1.6rem;font-weight:700;margin-bottom:6px">Create Account</h2>
+  <p class="text-muted text-sm" style="margin-bottom:28px">Set up your fractal identity in 3 steps</p>
+
+  <!-- Step tracker -->
+  <div class="steps" id="steps">
+    <div class="step active" id="st1"><div class="step-icon">1</div><div class="step-label">Identity</div></div>
+    <div class="step"        id="st2"><div class="step-icon">2</div><div class="step-label">Fractal Key</div></div>
+    <div class="step"        id="st3"><div class="step-icon">3</div><div class="step-label">Behavior</div></div>
+  </div>
+
+  <!-- STEP 1: Username + Password -->
+  <div id="step1" class="card card-glow">
+    <div class="level-badge lvl-1" style="margin-bottom:16px">Level 1 — Identity</div>
+    <div class="input-group">
+      <label>Username</label>
+      <input id="username" class="input" placeholder="Choose a username" autocomplete="off">
+    </div>
+    <div class="input-group">
+      <label>Password</label>
+      <input id="password" type="password" class="input" placeholder="Min 8 characters">
+    </div>
+    <div class="input-group">
+      <label>Confirm Password</label>
+      <input id="confirm"  type="password" class="input" placeholder="Repeat password">
+    </div>
+    <div id="step1-msg"></div>
+    <button class="btn btn-primary w-full mt-16" onclick="nextStep1()">Continue →</button>
+  </div>
+
+  <!-- STEP 2: Fractal Click -->
+  <div id="step2" class="card card-glow hidden">
+    <div class="level-badge lvl-2" style="margin-bottom:12px">Level 2 — Fractal Click Key</div>
+    <p class="text-sm text-muted" style="margin-bottom:16px">
+      <strong style="color:var(--text)">Click anywhere on the fractal image</strong> to set your secret region.
+      Choose an interesting area — the boundary between black and colour provides the highest entropy.
+    </p>
+    <div style="display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+      <button class="btn btn-secondary" onclick="setFractalType('mandelbrot')" id="btn-mand">Mandelbrot</button>
+      <button class="btn btn-secondary" onclick="setFractalType('julia')" id="btn-jul">Julia Set</button>
+    </div>
+    <div class="fractal-wrap" id="fractal-wrap" style="max-width:480px">
+      <img id="fractal-img" src="/fractal/mandelbrot" alt="Fractal" style="width:100%"
+           ondragstart="return false">
+      <div class="fractal-crosshair" id="crosshair"></div>
+    </div>
+    <div id="click-info" class="alert alert-info hidden" style="margin-top:12px"></div>
+    <div id="l2-selected" style="margin-top:8px;font-size:.8rem;color:var(--muted)">No point selected yet</div>
+    <button class="btn btn-primary w-full mt-16" id="btn-step2" onclick="nextStep2()" disabled>
+      Confirm Fractal Key →
+    </button>
+  </div>
+
+  <!-- STEP 3: Behaviour canvas -->
+  <div id="step3" class="card card-glow hidden">
+    <div class="level-badge lvl-3" style="margin-bottom:12px">Level 3 — Behavioral Profile</div>
+    <p class="text-sm text-muted" style="margin-bottom:16px">
+      <strong style="color:var(--text)">Trace the fractal pattern</strong> with your mouse or finger.
+      This records your natural interaction style for future anomaly detection.
+    </p>
+    <div style="position:relative;border-radius:12px;overflow:hidden;
+      border:2px solid var(--border);cursor:crosshair;max-width:480px">
+      <img src="/fractal/barnsley" alt="Barnsley Fern" style="width:100%;display:block"
+           ondragstart="return false" id="behavior-img">
+      <canvas id="trace-canvas" style="position:absolute;inset:0;width:100%;height:100%;
+        pointer-events:none"></canvas>
+    </div>
+    <div id="behavior-stats" class="text-xs text-muted mt-8">
+      Events recorded: <span id="event-count">0</span> — move your mouse over the image
+    </div>
+    <div id="step3-msg"></div>
+    <button class="btn btn-primary w-full mt-16" id="btn-step3" onclick="finishReg()">
+      Complete Registration
+    </button>
+  </div>
+
+  <!-- Success -->
+  <div id="step-done" class="card hidden" style="text-align:center;padding:40px">
+    <div style="font-size:3rem;margin-bottom:16px">✅</div>
+    <h3 style="margin-bottom:8px">Registration Complete!</h3>
+    <p class="text-muted text-sm" style="margin-bottom:24px">
+      Your fractal identity has been secured.
+    </p>
+    <a href="/login" class="btn btn-primary">Sign In →</a>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let l2Px=null,l2Py=null,l2FractalType='mandelbrot';
+let l5Px=null,l5Py=null;
+let mouseEvents=[];
+let regUserId=null;
+let trackingBehavior=false;
+
+// Step 1
+function nextStep1(){
+  const u=document.getElementById('username').value.trim();
+  const p=document.getElementById('password').value;
+  const c=document.getElementById('confirm').value;
+  const msg=document.getElementById('step1-msg');
+  if(u.length<3){msg.innerHTML='<div class="alert alert-error">Username must be ≥ 3 chars</div>';return}
+  if(p.length<8){msg.innerHTML='<div class="alert alert-error">Password must be ≥ 8 chars</div>';return}
+  if(p!==c){msg.innerHTML='<div class="alert alert-error">Passwords do not match</div>';return}
+  document.getElementById('step1').classList.add('hidden');
+  document.getElementById('step2').classList.remove('hidden');
+  markDone('st1');markActive('st2');
+  setupFractalClick();
+}
+
+// Fractal click setup
+function setupFractalClick(){
+  const img=document.getElementById('fractal-img');
+  const wrap=document.getElementById('fractal-wrap');
+  const ch=document.getElementById('crosshair');
+
+  wrap.addEventListener('mousemove',e=>{
+    const r=wrap.getBoundingClientRect();
+    const x=e.clientX-r.left,y=e.clientY-r.top;
+    ch.style.display='block';ch.style.left=x+'px';ch.style.top=y+'px';
+  });
+  wrap.addEventListener('mouseleave',()=>ch.style.display='none');
+  wrap.addEventListener('click',async e=>{
+    const r=wrap.getBoundingClientRect();
+    const px=Math.round((e.clientX-r.left)/r.width*480);
+    const py=Math.round((e.clientY-r.top)/r.height*360);
+    l2Px=px;l2Py=py;
+
+    // Pulse marker
+    document.querySelectorAll('.click-pulse').forEach(x=>x.remove());
+    const pulse=document.createElement('div');
+    pulse.className='click-pulse';
+    pulse.style.left=(e.clientX-r.left)+'px';
+    pulse.style.top =(e.clientY-r.top)+'px';
+    wrap.appendChild(pulse);
+
+    // Preview
+    const res=await api('/api/click_preview',{px,py,fractal_type:l2FractalType});
+    const info=document.getElementById('click-info');
+    info.classList.remove('hidden');
+    info.className=`alert ${res.entropy>0.3?'alert-success':res.entropy>0.1?'alert-warn':'alert-error'}`;
+    info.innerHTML=`
+      <strong>Point selected</strong> (${res.real.toFixed(4)}, ${res.imag.toFixed(4)}i)<br>
+      Escape iter: ${res.escape_iter} &nbsp;·&nbsp; Entropy: <strong>${(res.entropy*100).toFixed(0)}%</strong>
+      &nbsp;·&nbsp; Quality: <strong>${res.quality}</strong>`;
+    document.getElementById('l2-selected').textContent=`✓ Selected (${res.real.toFixed(5)}, ${res.imag.toFixed(5)}i)`;
+    document.getElementById('btn-step2').disabled=false;
+    // Also use for L5
+    l5Px=px;l5Py=py;
+  });
+}
+
+function setFractalType(t){
+  l2FractalType=t;
+  document.getElementById('fractal-img').src='/fractal/'+t+'?t='+Date.now();
+  l2Px=null;l2Py=null;
+  document.getElementById('btn-step2').disabled=true;
+  document.getElementById('l2-selected').textContent='No point selected yet';
+  document.getElementById('click-info').classList.add('hidden');
+  document.querySelectorAll('.click-pulse').forEach(x=>x.remove());
+  ['btn-mand','btn-jul'].forEach(id=>{
+    document.getElementById(id).style.borderColor=
+      ((id==='btn-mand'&&t==='mandelbrot')||(id==='btn-jul'&&t==='julia'))
+      ?'var(--accent)':'var(--border)';
+  });
+}
+
+function nextStep2(){
+  if(l2Px===null){toast('Please click on the fractal first','error');return}
+  document.getElementById('step2').classList.add('hidden');
+  document.getElementById('step3').classList.remove('hidden');
+  markDone('st2');markActive('st3');
+  setupBehaviorTracking();
+}
+
+// Behavioral tracking
+function setupBehaviorTracking(){
+  const img=document.getElementById('behavior-img');
+  const canvas=document.getElementById('trace-canvas');
+  const ctx=canvas.getContext('2d');
+  trackingBehavior=true;
+  mouseEvents=[];
+
+  function syncCanvas(){
+    const r=img.getBoundingClientRect();
+    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    canvas.style.width=r.width+'px';canvas.style.height=r.height+'px';
+  }
+  img.onload=syncCanvas;if(img.complete)syncCanvas();
+
+  ctx.strokeStyle='rgba(108,99,255,0.6)';ctx.lineWidth=2;
+  ctx.lineCap='round';let drawing=false,lx=0,ly=0;
+
+  function record(e,type){
+    const r=img.getBoundingClientRect();
+    let cx,cy;
+    if(e.touches){cx=e.touches[0].clientX;cy=e.touches[0].clientY}
+    else{cx=e.clientX;cy=e.clientY}
+    const px=(cx-r.left)/r.width*canvas.width;
+    const py=(cy-r.top)/r.height*canvas.height;
+    mouseEvents.push({x:Math.round(cx-r.left),y:Math.round(cy-r.top),
+      t:Date.now(),type});
+    document.getElementById('event-count').textContent=mouseEvents.length;
+    if(type==='move'&&drawing){
+      ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(px,py);ctx.stroke();
+    }
+    lx=px;ly=py;
+  }
+  img.addEventListener('mouseenter',e=>{drawing=true;record(e,'enter')});
+  img.addEventListener('mouseleave',e=>{drawing=false;record(e,'leave')});
+  img.addEventListener('mousemove',e=>record(e,'move'));
+  img.addEventListener('click',e=>record(e,'click'));
+  img.addEventListener('touchmove',e=>{e.preventDefault();record(e,'move')},{passive:false});
+  img.addEventListener('touchstart',e=>record(e,'touchstart'));
+  img.addEventListener('touchend',e=>record(e,'touchend'));
+}
+
+async function finishReg(){
+  const u=document.getElementById('username').value.trim();
+  const p=document.getElementById('password').value;
+  const msg=document.getElementById('step3-msg');
+
+  if(mouseEvents.length<10){
+    msg.innerHTML='<div class="alert alert-warn">Please interact with the image a bit more (move your mouse over it)</div>';
+    return;
+  }
+
+  const body={
+    username:u,password:p,
+    l2_fractal_type:l2FractalType,l2_px:l2Px,l2_py:l2Py,l2_iter:100,
+    l5_fractal_type:'mandelbrot',l5_px:l5Px||l2Px,l5_py:l5Py||l2Py,
+  };
+  const res=await api('/api/register',body);
+  if(!res.ok){msg.innerHTML=`<div class="alert alert-error">${res.msg}</div>`;return}
+  regUserId=res.user_id;
+  // Send behavioral data
+  await api('/api/register/behavior',{user_id:regUserId,events:mouseEvents});
+  document.getElementById('step3').classList.add('hidden');
+  document.getElementById('step-done').classList.remove('hidden');
+  toast('Registration complete!','success');
+}
+
+function markDone(id){
+  const s=document.getElementById(id);
+  s.classList.remove('active');s.classList.add('done');
+  s.querySelector('.step-icon').textContent='✓';
+}
+function markActive(id){document.getElementById(id).classList.add('active')}
+</script>
+{% endblock %}

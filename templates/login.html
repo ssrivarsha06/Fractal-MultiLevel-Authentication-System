@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Login — Fractal Auth{% endblock %}
+{% block content %}
+<div style="max-width:420px;margin:80px auto;padding:0 24px">
+
+  <div style="text-align:center;margin-bottom:32px">
+    <div style="font-size:2.5rem;margin-bottom:12px">🔑</div>
+    <h2 style="font-size:1.5rem;font-weight:700;margin-bottom:6px">Sign In</h2>
+    <p class="text-muted text-sm">Level 1 — Identity Verification</p>
+  </div>
+
+  <div class="card card-glow">
+    <div class="level-badge lvl-1" style="margin-bottom:20px">Level 1 — Password</div>
+
+    <div class="input-group">
+      <label>Username</label>
+      <input id="username" class="input" placeholder="Your username" autocomplete="username">
+    </div>
+    <div class="input-group">
+      <input id="password" type="password" class="input" placeholder="Your password"
+             onkeydown="if(event.key==='Enter')doLogin()" autocomplete="current-password">
+    </div>
+
+    <div id="login-msg"></div>
+    <button class="btn btn-primary w-full" id="btn-login" onclick="doLogin()">
+      Verify Identity →
+    </button>
+
+    <p class="text-xs text-muted" style="text-align:center;margin-top:16px">
+      No account? <a href="/register" style="color:var(--accent)">Register here</a>
+    </p>
+  </div>
+
+  <!-- What happens automatically -->
+  <div class="card" style="margin-top:16px;padding:14px">
+    <p class="text-xs text-muted" style="margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">
+      Automatic Security Checks
+    </p>
+    <div style="display:flex;flex-direction:column;gap:7px;font-size:.8rem">
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="color:var(--accent)">🌐</span>
+        <span class="text-muted">IP address &amp; geolocation</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="color:var(--accent)">💻</span>
+        <span class="text-muted">Device fingerprint (browser + OS)</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="color:var(--accent)">🛡️</span>
+        <span class="text-muted">VPN / proxy detection</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="color:var(--accent)">📍</span>
+        <span class="text-muted">Geographic anomaly detection</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="color:var(--accent)">⚡</span>
+        <span class="text-muted">Login velocity analysis</span>
+      </div>
+    </div>
+    <p class="text-xs text-muted" style="margin-top:8px;border-top:1px solid var(--border);
+      padding-top:8px">No checkboxes. No manual input. All automatic.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Auto-detect browser timezone — sent silently with login
+const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+
+async function doLogin(){
+  const btn=document.getElementById('btn-login');
+  const msg=document.getElementById('login-msg');
+  btn.disabled=true;btn.textContent='Verifying…';
+  const res=await api('/api/login/level1',{
+    username:document.getElementById('username').value.trim(),
+    password:document.getElementById('password').value,
+    browser_tz: browserTz,   // auto-detected, no user action
+  });
+  btn.disabled=false;btn.textContent='Verify Identity →';
+  if(res.ok){
+    msg.innerHTML=`<div class="alert alert-success">✓ Verified — proceeding to fractal authentication…</div>`;
+    setTimeout(()=>location.href=res.next,600);
+  }else{
+    msg.innerHTML=`<div class="alert alert-error">${res.msg}</div>`;
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Level 2 — Fractal Auth{% endblock %}
+{% block content %}
+<div style="max-width:680px;margin:0 auto;padding:32px 24px">
+
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
+    <div class="level-badge lvl-2">Level 2</div>
+    <div>
+      <h2 style="font-size:1.3rem;font-weight:700">Fractal Knowledge Authentication</h2>
+      <p class="text-muted text-xs">Click your secret region on the fractal image</p>
+    </div>
+  </div>
+
+  <!-- Fractal type selector -->
+  <div style="display:flex;gap:10px;margin-bottom:16px">
+    <button class="btn btn-secondary" id="btn-mand" onclick="setFractal('mandelbrot')">
+      🌀 Mandelbrot
+    </button>
+    <button class="btn btn-secondary" id="btn-jul" onclick="setFractal('julia')">
+      🔮 Julia Set
+    </button>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr;gap:16px">
+    <!-- Fractal image -->
+    <div>
+      <div class="fractal-wrap" id="fractal-wrap">
+        <img id="fractal-img"
+             src="/fractal/{{ fractal_type or 'mandelbrot' }}"
+             alt="Fractal — click your secret region"
+             style="width:100%;display:block"
+             ondragstart="return false">
+        <div class="fractal-crosshair" id="crosshair"></div>
+      </div>
+      <p class="text-xs text-muted" style="margin-top:8px;text-align:center">
+        Click on the exact region you selected during registration
+      </p>
+    </div>
+
+    <!-- Info panel -->
+    <div>
+      <div id="click-status" class="card" style="padding:16px;min-height:100px">
+        <p class="text-sm text-muted">Waiting for click…</p>
+        <p class="text-xs text-muted" style="margin-top:8px">
+          The system verifies your click using a challenge-response protocol
+          — coordinates are never transmitted directly.
+        </p>
+      </div>
+
+      <div id="verify-msg" style="margin-top:12px"></div>
+
+      <button class="btn btn-primary w-full" id="btn-verify" style="margin-top:12px"
+              onclick="submitL2()" disabled>
+        Verify Fractal Key →
+      </button>
+    </div>
+  </div>
+
+  <!-- Security note -->
+  <div class="card" style="margin-top:16px;padding:14px;background:rgba(108,99,255,.05)">
+    <p class="text-xs text-muted">
+      🔒 <strong style="color:var(--text)">Anti-replay protection active.</strong>
+      Your coordinates are transformed through PBKDF2 (100,000 iterations) with a user-unique salt.
+      A one-time challenge-response nonce ensures this proof cannot be replayed.
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let selectedPx=null, selectedPy=null, currentFractal='{{ fractal_type or "mandelbrot" }}';
+
+const wrap=document.getElementById('fractal-wrap');
+const ch=document.getElementById('crosshair');
+
+wrap.addEventListener('mousemove',e=>{
+  const r=wrap.getBoundingClientRect();
+  ch.style.display='block';
+  ch.style.left=(e.clientX-r.left)+'px';
+  ch.style.top=(e.clientY-r.top)+'px';
+});
+wrap.addEventListener('mouseleave',()=>ch.style.display='none');
+
+wrap.addEventListener('click',async e=>{
+  const r=wrap.getBoundingClientRect();
+  selectedPx=Math.round((e.clientX-r.left)/r.width*480);
+  selectedPy=Math.round((e.clientY-r.top)/r.height*360);
+
+  // Visual pulse
+  document.querySelectorAll('.click-pulse').forEach(x=>x.remove());
+  const pulse=document.createElement('div');
+  pulse.className='click-pulse';
+  pulse.style.left=(e.clientX-r.left)+'px';
+  pulse.style.top=(e.clientY-r.top)+'px';
+  wrap.appendChild(pulse);
+
+  // Preview
+  const prev=await api('/api/click_preview',{px:selectedPx,py:selectedPy,fractal_type:currentFractal});
+  const status=document.getElementById('click-status');
+  status.innerHTML=`
+    <div class="flex flex-col gap-8">
+      <div class="flex gap-8" style="align-items:center">
+        <span class="text-sm">Point selected</span>
+        <span class="level-badge lvl-2" style="padding:2px 8px">${prev.quality} entropy</span>
+      </div>
+      <div class="text-xs text-muted">
+        Coordinates: <span class="mono">(${prev.real.toFixed(5)}, ${prev.imag.toFixed(5)}i)</span><br>
+        Escape iteration: <span class="mono">${prev.escape_iter}</span> &nbsp;·&nbsp;
+        Smooth value: <span class="mono">${prev.smooth.toFixed(4)}</span>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-bar" style="width:${prev.entropy*100}%"></div>
+      </div>
+      <div class="text-xs text-muted">Entropy: ${(prev.entropy*100).toFixed(0)}% — ${prev.quality} authentication strength</div>
+    </div>`;
+  document.getElementById('btn-verify').disabled=false;
+});
+
+function setFractal(t){
+  currentFractal=t;
+  document.getElementById('fractal-img').src='/fractal/'+t+'?t='+Date.now();
+  selectedPx=null;selectedPy=null;
+  document.getElementById('btn-verify').disabled=true;
+  document.getElementById('click-status').innerHTML='<p class="text-sm text-muted">Waiting for click…</p>';
+  document.querySelectorAll('.click-pulse').forEach(x=>x.remove());
+  ['btn-mand','btn-jul'].forEach(id=>{
+    document.getElementById(id).style.borderColor=
+      ((id==='btn-mand'&&t==='mandelbrot')||(id==='btn-jul'&&t==='julia'))
+      ?'var(--accent)':'var(--border)';
+  });
+}
+
+// Set initial button state
+setFractal(currentFractal);
+
+async function submitL2(){
+  const btn=document.getElementById('btn-verify');
+  const msg=document.getElementById('verify-msg');
+  btn.disabled=true;btn.textContent='Verifying…';
+
+  const res=await api('/api/login/level2',{
+    px:selectedPx,py:selectedPy,max_iter:100,
+    fractal_type:currentFractal
+  });
+
+  btn.disabled=false;btn.textContent='Verify Fractal Key →';
+
+  if(res.ok){
+    msg.innerHTML='<div class="alert alert-success">✅ Fractal region verified! Proceeding to Level 3…</div>';
+    setTimeout(()=>location.href=res.next,900);
+  }else{
+    msg.innerHTML=`<div class="alert alert-error">❌ ${res.msg}<br><span class="text-xs">Clicked: (${(res.real||0).toFixed(4)}, ${(res.imag||0).toFixed(4)}i)</span></div>`;
+    btn.disabled=false;
+  }
+}
+</script>
+{% endblock %}

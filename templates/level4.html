@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Level 4 — Risk Assessment{% endblock %}
+{% block content %}
+<div style="max-width:720px;margin:0 auto;padding:32px 24px">
+
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
+    <div class="level-badge lvl-4">Level 4</div>
+    <div>
+      <h2 style="font-size:1.3rem;font-weight:700">Contextual Risk Assessment</h2>
+      <p class="text-muted text-xs">Fully automatic — no input required</p>
+    </div>
+  </div>
+
+  <div id="detecting-banner" class="alert alert-info" style="display:flex;align-items:center;gap:12px;margin-bottom:20px">
+    <div class="spinner" style="width:20px;height:20px;border-width:2px;flex-shrink:0"></div>
+    <div>
+      <strong>Analysing automatically…</strong>
+      <span class="text-xs text-muted" style="display:block">
+        IP address · Device fingerprint · Geographic location · Login velocity
+      </span>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div>
+      <p class="text-xs text-muted" style="margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">Risk Visualization</p>
+      <div style="border-radius:12px;overflow:hidden;border:2px solid var(--border);position:relative">
+        <img id="risk-fractal" src="/fractal/risk?level=LOW" alt="Risk fractal"
+             style="width:100%;display:block;filter:blur(4px);transition:filter .6s">
+        <div id="risk-loader" style="position:absolute;inset:0;display:flex;align-items:center;
+          justify-content:center;background:rgba(0,0,0,.4)"><div class="spinner"></div></div>
+      </div>
+      <p class="text-xs text-muted" style="margin-top:8px;text-align:center">Fractal colour = risk level</p>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card" style="padding:14px">
+        <p class="text-xs text-muted" style="margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">Auto-Detected Signals</p>
+        <div id="signal-list" style="display:flex;flex-direction:column;gap:7px">
+          <div class="text-xs text-muted">Analysing…</div>
+        </div>
+      </div>
+      <div class="card" style="padding:14px">
+        <p class="text-xs text-muted" style="margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">Risk Factors</p>
+        <div id="risk-factors" style="display:flex;flex-direction:column;gap:8px">
+          <div class="text-xs text-muted">Waiting…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="result-card" style="margin-top:16px;padding:18px;display:none">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;align-items:center">
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px">Risk Level</p>
+        <div class="level-badge lvl-4" id="result-risk-badge">—</div>
+        <div class="progress-wrap" style="margin-top:8px">
+          <div id="result-risk-bar" class="progress-bar"
+               style="width:0%;background:linear-gradient(90deg,#2ed573,#ffa502,#ff4757)"></div>
+        </div>
+        <span class="text-xs text-muted" id="result-risk-score">—</span>
+      </div>
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px">Trust Score</p>
+        <div style="font-size:1.8rem;font-weight:800;background:linear-gradient(135deg,var(--accent),var(--accent2));
+          -webkit-background-clip:text;-webkit-text-fill-color:transparent" id="result-trust">—</div>
+      </div>
+      <div>
+        <p class="text-xs text-muted" style="margin-bottom:6px">Access Tier</p>
+        <div class="level-badge" id="result-tier">—</div>
+        <p class="text-xs text-muted" style="margin-top:6px" id="result-perms">—</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="l4-msg" style="margin-top:12px"></div>
+  <p class="text-xs text-muted" style="text-align:center;margin-top:16px" id="auto-note">
+    🤖 This level is fully automatic — no input required
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+
+const ICONS={ok:{i:'✅',c:'var(--success)'},warn:{i:'⚠️',c:'var(--warn)'},bad:{i:'🔴',c:'var(--danger)'},info:{i:'ℹ️',c:'var(--muted)'}};
+function sig(label, value, st='info'){
+  const s=ICONS[st];
+  return `<div style="display:flex;justify-content:space-between;align-items:center;font-size:.8rem">
+    <span class="text-muted">${label}</span><span style="color:${s.c}">${s.i} ${value}</span></div>`;
+}
+function rfactor(name, score){
+  const pct=Math.round(score*100);
+  const color=pct>60?'#ff4757':pct>30?'#ffa502':'#2ed573';
+  return `<div><div style="display:flex;justify-content:space-between;font-size:.75rem;margin-bottom:3px">
+    <span class="text-muted">${name}</span><span style="color:${color}">${pct}%</span></div>
+    <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%;background:${color};transition:width .6s"></div></div></div>`;
+}
+
+async function runLevel4(){
+  await new Promise(r=>setTimeout(r,1400));
+  const res = await api('/api/login/level4', {browser_tz: browserTz, wants_admin: false});
+
+  document.getElementById('detecting-banner').style.display='none';
+  document.getElementById('risk-loader').style.display='none';
+
+  if(!res.ok){
+    document.getElementById('l4-msg').innerHTML=`<div class="alert alert-error">${res.msg||'Assessment failed'}</div>`;
+    return;
+  }
+
+  const risk=res.risk||{}, factors=risk.factors||{}, factorNames=risk.factor_names||{};
+  const disp=res.display||{};
+
+  // Update fractal
+  const fi=document.getElementById('risk-fractal');
+  fi.src=`/fractal/risk?level=${risk.level}&t=${Date.now()}`;
+  fi.style.filter='blur(0)';
+
+  // Signals
+  const sigs=[];
+  if(disp.ip)            sigs.push(sig('IP Address', disp.ip, 'info'));
+  if(disp.location)      sigs.push(sig('Location', disp.location, disp.country_changed?'bad':disp.distance_km>200?'warn':'ok'));
+  if(disp.browser)       sigs.push(sig('Browser', `${disp.browser} on ${disp.os}`, 'info'));
+  if(disp.device_status) sigs.push(sig('Device', disp.device_status,
+    disp.device_status==='Recognised'?'ok':disp.device_status==='New device'?'warn':'info'));
+  if(disp.distance_km>0) sigs.push(sig('Distance from home', `${disp.distance_km} km`,
+    disp.distance_km>500?'bad':disp.distance_km>100?'warn':'ok'));
+  if(disp.is_vpn)        sigs.push(sig('VPN / Proxy', 'Detected', 'warn'));
+  if(disp.impossible_travel) sigs.push(sig('Impossible Travel', 'FLAGGED', 'bad'));
+
+  document.getElementById('signal-list').innerHTML =
+    sigs.length ? sigs.join('') : '<span class="text-xs text-success">✅ No anomalies</span>';
+
+  // Risk factors
+  const fhtml=Object.entries(factors).map(([k,v])=>rfactor(factorNames[k]||k, v));
+  document.getElementById('risk-factors').innerHTML =
+    fhtml.length ? fhtml.join('') : '<span class="text-xs text-success">✅ No risk factors</span>';
+
+  // Result
+  document.getElementById('result-card').style.display='block';
+  document.getElementById('result-risk-badge').textContent=risk.level;
+  document.getElementById('result-risk-bar').style.width=(risk.total*100)+'%';
+  document.getElementById('result-risk-score').textContent=`Score: ${(risk.total*100).toFixed(1)}%`;
+  document.getElementById('result-trust').textContent=`${(res.trust*100).toFixed(0)}%`;
+  const te=document.getElementById('result-tier');
+  te.textContent=res.tier;
+  te.className=`level-badge ${res.tier==='FULL'?'lvl-2':res.tier==='MEDIUM'?'lvl-3':'lvl-1'}`;
+  document.getElementById('result-perms').textContent=(res.perms||[]).join(' · ');
+
+  const msgs={FULL:{c:'alert-success',m:'✅ Full access granted'},MEDIUM:{c:'alert-warn',m:'⚠️ Medium access'},LIMITED:{c:'alert-info',m:'ℹ️ Limited access'}};
+  const tm=msgs[res.tier]||msgs.LIMITED;
+  document.getElementById('l4-msg').innerHTML=`<div class="alert ${tm.c}">${tm.m}</div>`;
+  document.getElementById('auto-note').textContent='↳ Redirecting to dashboard…';
+  setTimeout(()=>location.href=res.next, 2200);
+}
+
+window.addEventListener('DOMContentLoaded', runLevel4);
+</script>
+{% endblock %}
